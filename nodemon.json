@@ -1,0 +1,29 @@
+{
+  "watch": [
+    "index.js",
+    "server.js",
+    ".env"
+  ],
+  "ext": "js,json,env",
+  "ignore": [
+    "node_modules/**",
+    "hls/**",
+    "thumbnails/**",
+    "previews/**",
+    "*.mp4",
+    "*.ts",
+    "*.m3u8",
+    "*.jpg",
+    "*.vtt",
+    "test-*.js",
+    "*.md"
+  ],
+  "exec": "node",
+  "env": {
+    "NODE_ENV": "development"
+  },
+  "delay": 1000,
+  "runOnChangeOnly": false,
+  "verbose": true
+}
+

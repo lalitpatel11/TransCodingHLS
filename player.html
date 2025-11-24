@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HLS Video Player</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 30px;
+            max-width: 1200px;
+            width: 100%;
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        
+        video {
+            width: 100%;
+            height: auto;
+            border-radius: 8px;
+            background: #000;
+        }
+        
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        
+        .quality-selector {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        
+        .quality-selector label {
+            font-weight: 600;
+            color: #333;
+        }
+        
+        .quality-buttons {
+            display: flex;
+            gap: 8px;
+        }
+        
+        .quality-btn {
+            padding: 8px 16px;
+            border: 2px solid #667eea;
+            background: white;
+            color: #667eea;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.3s ease;
+        }
+        
+        .quality-btn:hover {
+            background: #f0f0ff;
+        }
+        
+        .quality-btn.active {
+            background: #667eea;
+            color: white;
+        }
+        
+        .quality-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        
+        .info {
+            margin-top: 15px;
+            padding: 15px;
+            background: #f5f5f5;
+            border-radius: 8px;
+            color: #666;
+            font-size: 14px;
+        }
+        
+        .info strong {
+            color: #333;
+        }
+        
+        .current-quality {
+            margin-left: auto;
+            padding: 8px 16px;
+            background: #e8f5e9;
+            color: #2e7d32;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>HLS Video Player</h1>
+        <video id="video" controls></video>
+        <div class="controls">
+            <div class="quality-selector">
+                <label>Quality:</label>
+                <div class="quality-buttons">
+                    <button class="quality-btn" data-quality="auto" id="btn-auto">Auto</button>
+                    <button class="quality-btn" data-quality="360p" id="btn-360p">360p</button>
+                    <button class="quality-btn" data-quality="720p" id="btn-720p">720p</button>
+                    <button class="quality-btn" data-quality="1080p" id="btn-1080p">1080p</button>
+                </div>
+            </div>
+            <div class="current-quality" id="current-quality">Auto</div>
+        </div>
+        <div class="info">
+            <strong>Playing:</strong> <span id="video-source">master.m3u8</span><br>
+            <strong>Available Qualities:</strong> 360p, 720p, 1080p
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <script>
+        // BunnyCDN Configuration
+        // Option 1: Set CDN base URL here (e.g., 'https://yourzone.b-cdn.net')
+        const BUNNY_CDN_BASE_URL = 'https://plus-tv-storage-dev.b-cdn.net';
+        const DEFAULT_VIDEO_ID = 'my-video'; // Default video ID if not specified
+        
+        // Option 2: Get URL from query parameter (?url=https://...)
+        // Option 3: Get videoId from query parameter (?videoId=xxx) - will construct URL using BUNNY_CDN_BASE_URL
+        
+        // Convert BunnyCDN URL to proxy URL to avoid CORS issues
+        function convertToProxyUrl(cdnUrl) {
+            if (cdnUrl.includes('bunnycdn.com') || cdnUrl.includes('b-cdn.net')) {
+                // Extract path from CDN URL
+                try {
+                    const urlObj = new URL(cdnUrl);
+                    const proxyPath = urlObj.pathname.startsWith('/') ? urlObj.pathname.substring(1) : urlObj.pathname;
+                    return `/proxy/${proxyPath}`;
+                } catch (e) {
+                    // If URL parsing fails, try manual extraction
+                    const match = cdnUrl.match(/https?:\/\/[^\/]+(\/.+)/);
+                    if (match) {
+                        return `/proxy${match[1]}`;
+                    }
+                }
+            }
+            return cdnUrl;
+        }
+        
+        function getVideoSource() {
+            const urlParams = new URLSearchParams(window.location.search);
+            let source = '';
+            let sourceType = '';
+            let originalUrl = '';
+            
+            // Priority 1: Direct URL from query parameter
+            const urlParam = urlParams.get('url');
+            if (urlParam) {
+                originalUrl = urlParam;
+                source = convertToProxyUrl(urlParam);
+                sourceType = 'BunnyCDN (Query Parameter)';
+            }
+            // Priority 2: Video ID from query parameter (construct URL)
+            else {
+                const videoId = urlParams.get('videoId');
+                if (videoId && BUNNY_CDN_BASE_URL) {
+                    originalUrl = `${BUNNY_CDN_BASE_URL}/processed/${videoId}/master.m3u8`;
+                    source = convertToProxyUrl(originalUrl);
+                    sourceType = 'BunnyCDN (Video ID Query Parameter)';
+                }
+                // Priority 3: Use configured CDN URL if available
+                else if (BUNNY_CDN_BASE_URL) {
+                    // Use default video ID
+                    originalUrl = `${BUNNY_CDN_BASE_URL}/processed/${DEFAULT_VIDEO_ID}/master.m3u8`;
+                    source = convertToProxyUrl(originalUrl);
+                    sourceType = 'BunnyCDN (Configured CDN URL)';
+                }
+                // Fallback: Local path
+                else {
+                    source = './hls/master.m3u8';
+                    sourceType = 'Local File';
+                }
+            }
+            
+            // Log the master URL source
+            console.log('📺 HLS Video Player - Master URL Source:');
+            console.log(`   Type: ${sourceType}`);
+            if (originalUrl && originalUrl !== source) {
+                console.log(`   Original URL: ${originalUrl}`);
+                console.log(`   Proxy URL: ${source}`);
+                console.log('   ✅ Using Proxy (CORS bypass)');
+            } else {
+                console.log(`   URL: ${source}`);
+                if (source.includes('bunnycdn.com') || source.includes('b-cdn.net')) {
+                    console.log('   ✅ Using BunnyCDN');
+                } else {
+                    console.log('   ⚠️  Using Local File');
+                    if (!BUNNY_CDN_BASE_URL) {
+                        console.log('   💡 Tip: Set BUNNY_CDN_BASE_URL or use ?url= or ?videoId= query parameters to use BunnyCDN');
+                    }
+                }
+            }
+            
+            return source;
+        }
+        
+        const video = document.getElementById('video');
+        const videoSrc = getVideoSource();
+        let hls = null;
+        let levels = [];
+        let currentLevel = -1; // -1 means auto
+
+        // Quality mapping
+        const qualityMap = {
+            '360p': { resolution: '640x360', name: '360p' },
+            '720p': { resolution: '1280x720', name: '720p' },
+            '1080p': { resolution: '1920x1080', name: '1080p' }
+        };
+
+        function updateQualityButtons(activeQuality) {
+            document.querySelectorAll('.quality-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.getElementById(`btn-${activeQuality}`).classList.add('active');
+            document.getElementById('current-quality').textContent = activeQuality === 'auto' ? 'Auto' : activeQuality.toUpperCase();
+        }
+
+        function setQuality(quality) {
+            if (!hls || !levels.length) return;
+
+            if (quality === 'auto') {
+                hls.currentLevel = -1;
+                currentLevel = -1;
+                updateQualityButtons('auto');
+                return;
+            }
+
+            // Find level by resolution
+            const targetRes = qualityMap[quality].resolution;
+            const levelIndex = levels.findIndex(level => {
+                const res = `${level.width}x${level.height}`;
+                return res === targetRes;
+            });
+
+            if (levelIndex !== -1) {
+                hls.currentLevel = levelIndex;
+                currentLevel = levelIndex;
+                updateQualityButtons(quality);
+            } else {
+                console.warn(`Quality ${quality} not found`);
+            }
+        }
+
+        // Setup quality buttons
+        document.querySelectorAll('.quality-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const quality = this.dataset.quality;
+                setQuality(quality);
+            });
+        });
+
+        // Display video source
+        document.getElementById('video-source').textContent = videoSrc;
+        
+        // Log master URL on page load
+        console.log('🎬 Master URL from BunnyCDN:', videoSrc);
+        
+        if (Hls.isSupported()) {
+            hls = new Hls({
+                enableWorker: true,
+                lowLatencyMode: false
+            });
+            hls.loadSource(videoSrc);
+            hls.attachMedia(video);
+            
+            hls.on(Hls.Events.MANIFEST_PARSED, function() {
+                console.log('✅ HLS manifest loaded successfully');
+                console.log('📡 Master URL:', videoSrc);
+                levels = hls.levels;
+                console.log('📊 Available levels:', levels);
+                
+                // Set initial quality to auto
+                updateQualityButtons('auto');
+                
+                // Don't autoplay - browsers require user interaction
+                // User can click play button when ready
+                console.log('▶️  Ready to play - click the play button to start');
+            });
+
+            hls.on(Hls.Events.LEVEL_SWITCHED, function(event, data) {
+                // Update UI when level switches (including auto-switch)
+                if (hls.autoLevelEnabled) {
+                    const currentLevelData = levels[data.level];
+                    if (currentLevelData) {
+                        const res = `${currentLevelData.width}x${currentLevelData.height}`;
+                        const quality = Object.keys(qualityMap).find(q => qualityMap[q].resolution === res);
+                        if (quality && currentLevel === -1) {
+                            document.getElementById('current-quality').textContent = quality.toUpperCase();
+                        }
+                    }
+                }
+            });
+            
+            hls.on(Hls.Events.ERROR, function(event, data) {
+                console.error('HLS error:', data);
+                if (data.fatal) {
+                    switch(data.type) {
+                        case Hls.ErrorTypes.NETWORK_ERROR:
+                            console.error('Network error, trying to recover...');
+                            hls.startLoad();
+                            break;
+                        case Hls.ErrorTypes.MEDIA_ERROR:
+                            console.error('Media error, trying to recover...');
+                            hls.recoverMediaError();
+                            break;
+                        default:
+                            console.error('Fatal error, cannot recover');
+                            hls.destroy();
+                            break;
+                    }
+                }
+            });
+        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            // Native HLS support (Safari)
+            // Safari doesn't support manual quality switching via JavaScript
+            video.src = videoSrc;
+            video.addEventListener('loadedmetadata', function() {
+                console.log('✅ HLS manifest loaded successfully (Safari native)');
+                console.log('📡 Master URL:', videoSrc);
+                console.log('▶️  Ready to play - click the play button to start');
+                // Don't autoplay - browsers require user interaction
+            });
+            
+            // Disable quality buttons for Safari (native controls handle it)
+            document.querySelectorAll('.quality-btn').forEach(btn => {
+                btn.disabled = true;
+                btn.title = 'Use video player controls for quality selection';
+            });
+            document.getElementById('current-quality').textContent = 'Use player controls';
+        } else {
+            alert('HLS is not supported in this browser. Please use Chrome, Firefox, Safari, or Edge.');
+        }
+    </script>
+</body>
+</html>
+
